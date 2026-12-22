@@ -100,6 +100,10 @@ climate:
     balboa_spa_id: spa
     name: "Spa Thermostat"
     unit_of_measurement: °F
+    presets:
+      Home: 102
+      Eco: 95
+      Standby: 80
 
 number:
   - platform: balboa_spa
@@ -195,9 +199,25 @@ button:
 
 ### Climate
 
-The `climate` platform exposes the spa as a thermostat. Mode controls rest mode; preset controls temperature range. If the target temperature is set outside the range of the current preset, the preset will automatically switch to accommodate it.
+The `climate` platform exposes the spa as a thermostat. Mode controls rest mode. The temperature range switches automatically when the target temperature requires it (see `range_switch_temperature`).
 
-**Modes and presets:**
+**Custom presets:** `presets:` maps a preset name to a target temperature, in the entity's `unit_of_measurement`:
+
+```yaml
+climate:
+  - platform: balboa_spa
+    balboa_spa_id: spa
+    name: "Spa Thermostat"
+    unit_of_measurement: °F
+    presets:
+      Home: 102
+      Eco: 95
+      Standby: 80
+```
+
+Selecting a preset sets that target temperature. The preset shown is whichever matches the current target, or `None` if none does. `Home`, `Away`, `Boost`, `Comfort`, `Eco`, `Sleep` and `Activity` use the built-in climate presets; any other name becomes a custom preset. Without `presets:`, `Home` and `Eco` select the high and low range.
+
+**Modes and presets without `presets:`:**
 
 | Mode | Preset | Spa State | Description |
 |------|--------|-----------|-------------|
@@ -230,6 +250,7 @@ water_heater:
 | `uart_id` | ID of the UART bus (use when you have multiple UART buses and need to disambiguate) |
 | `client_id` | Override the automatically assigned client ID (integer, optional) |
 | `remember_client_id` | Persist the negotiated client ID across reboots so the spa doesn't have to re-assign it (boolean, default: `true`). When a cached ID is used, the component automatically validates it 60 seconds after connecting by toggling light 1 on and off. If the spa doesn't respond, the cached ID is cleared and the component reconnects to negotiate a fresh one. This handles the case where the spa restarts and rejects the old ID. |
+| `range_switch_temperature` | Target temperatures at or above this use the high range, and those below it use the low range. Applies to every way of setting the target (climate, water heater, number). Give the unit, e.g. `92°F` (a bare number is °C); it must be within 80–99 °F, where the two ranges overlap. When unset, the range only changes if the target is outside the current range. (temperature, optional) |
 | `live_range_refresh` | When enabled, the temperature slider on climate/water_heater entities narrows to the spa's current range (standard or high). When disabled (default), the slider always shows the full spectrum from low-range min to high-range max. Note: Home Assistant does not pick up trait changes at runtime, so the updated range won't be reflected until the device reboots — making this option of limited use. (boolean, default: `false`) |
 
 ### Jet Control: Switch vs Fan

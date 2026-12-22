@@ -78,6 +78,11 @@ namespace esphome
             void set_live_range_refresh(bool v) { live_range_refresh_ = v; }
             bool get_live_range_refresh() const { return live_range_refresh_; }
 
+            // Targets at or above this use the high range, targets below it the low range.
+            void set_range_switch_temperature(float temp_c) { range_switch_temp_c_ = temp_c; }
+            // Round a temperature in the spa's native unit to what the spa can represent.
+            float round_to_spa_step(float temp) const;
+
             TEMP_SCALE get_spa_temp_scale() { return spa_temp_scale; }
             uint32_t get_time_since_last_status_ms() { return millis() - last_status_received_ms_; }
             void set_client_id(uint8_t id);
@@ -190,6 +195,7 @@ namespace esphome
             static ExpectedField toggle_code_to_field(uint8_t code);
             bool is_satisfied(const PendingCmd &cmd) const;
             bool filter_cmd_satisfied(const PendingCmd &cmd) const;
+            bool has_pending_cmd(ExpectedField field) const;
             void prune_and_rebuild();
 
             // Staging fields for commands that are built incrementally
@@ -228,6 +234,7 @@ namespace esphome
             uint32_t startup_delay_ms_ = 10000;
             uint32_t setup_time_ = 0;
             bool live_range_refresh_ = false;
+            float range_switch_temp_c_ = NAN; // NAN = only switch range when the target requires it
             bool highrange_dirty_ = false;
             bool state_dirty_ = false;
 

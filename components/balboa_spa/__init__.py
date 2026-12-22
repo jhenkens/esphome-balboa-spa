@@ -11,6 +11,7 @@ CONF_LISTENER_KEEPALIVE = "listener_keepalive"
 CONF_STARTUP_DELAY = "startup_delay"
 CONF_LIVE_RANGE_REFRESH = "live_range_refresh"
 CONF_REMEMBER_CLIENT_ID = "remember_client_id"
+CONF_RANGE_SWITCH_TEMPERATURE = "range_switch_temperature"
 
 balboa_spa_ns = cg.esphome_ns.namespace("balboa_spa")
 BalboaSpa = balboa_spa_ns.class_("BalboaSpa", cg.Component, uart.UARTDevice)
@@ -24,6 +25,10 @@ CONFIG_SCHEMA = (
             cv.Optional(CONF_STARTUP_DELAY, default=10000): cv.positive_int,
             cv.Optional(CONF_LIVE_RANGE_REFRESH, default=False): cv.boolean,
             cv.Optional(CONF_REMEMBER_CLIENT_ID, default=True): cv.boolean,
+            # Parsed into °C. Must lie where the low and high ranges overlap (80–99 °F).
+            cv.Optional(CONF_RANGE_SWITCH_TEMPERATURE): cv.All(
+                cv.temperature, cv.float_range(min=26.5, max=37.23)
+            ),
         }
     )
     .extend(cv.COMPONENT_SCHEMA)
@@ -42,5 +47,8 @@ def to_code(config):
     cg.add(var.set_startup_delay(config[CONF_STARTUP_DELAY]))
     cg.add(var.set_live_range_refresh(config[CONF_LIVE_RANGE_REFRESH]))
     cg.add(var.set_remember_client_id(config[CONF_REMEMBER_CLIENT_ID]))
+
+    if (threshold := config.get(CONF_RANGE_SWITCH_TEMPERATURE)) is not None:
+        cg.add(var.set_range_switch_temperature(threshold))
 
     yield uart.register_uart_device(var, config)

@@ -14,6 +14,18 @@ namespace esphome
             spa_temp_init(parent);
         }
 
+        void BalboaSpaThermostat::setup()
+        {
+            std::vector<const char *> custom_names;
+            for (const auto &p : presets_)
+            {
+                if (p.custom_name != nullptr)
+                    custom_names.push_back(p.custom_name);
+            }
+            if (!custom_names.empty())
+                this->set_supported_custom_presets(custom_names);
+        }
+
         climate::ClimateTraits BalboaSpaThermostat::traits()
         {
             update_traits();
@@ -24,7 +36,20 @@ namespace esphome
         {
             traits_.set_supported_modes({climate::CLIMATE_MODE_OFF, climate::ClimateMode::CLIMATE_MODE_HEAT});
             traits_.add_feature_flags(climate::CLIMATE_SUPPORTS_ACTION | climate::CLIMATE_SUPPORTS_CURRENT_TEMPERATURE);
-            traits_.set_supported_presets({climate::ClimatePreset::CLIMATE_PRESET_HOME, climate::ClimatePreset::CLIMATE_PRESET_ECO});
+            if (presets_.empty())
+            {
+                traits_.set_supported_presets({climate::ClimatePreset::CLIMATE_PRESET_HOME, climate::ClimatePreset::CLIMATE_PRESET_ECO});
+            }
+            else
+            {
+                // NONE is what gets reported when the target matches no preset
+                traits_.add_supported_preset(climate::CLIMATE_PRESET_NONE);
+                for (const auto &p : presets_)
+                {
+                    if (p.custom_name == nullptr)
+                        traits_.add_supported_preset(p.preset);
+                }
+            }
             traits_.set_visual_min_temperature(range_min());
             traits_.set_visual_max_temperature(range_max());
             traits_.set_visual_temperature_step(temp_step());
@@ -33,11 +58,14 @@ namespace esphome
 
         void BalboaSpaThermostat::control(const climate::ClimateCall &call)
         {
+            if (presets_.empty() && call.get_preset().has_value())
+                spa_->set_highrange(*call.get_preset() == climate::ClimatePreset::CLIMATE_PRESET_HOME);
+
+            // An explicit target wins over a preset in the same call
             if (call.get_target_temperature().has_value())
                 spa_->set_temp(to_internal(*call.get_target_temperature()));
-
-            if (call.get_preset().has_value())
-                spa_->set_highrange(*call.get_preset() == climate::ClimatePreset::CLIMATE_PRESET_HOME);
+            else if (const Preset *p = find_requested_preset(call))
+                spa_->set_temp(to_internal(p->temp));
 
             if (call.get_mode().has_value())
             {
@@ -57,6 +85,41 @@ namespace esphome
             }
         }
 
+        const BalboaSpaThermostat::Preset *BalboaSpaThermostat::find_requested_preset(const climate::ClimateCall &call) const
+        {
+            for (const auto &p : presets_)
+            {
+                if (p.custom_name != nullptr)
+                {
+                    if (call.has_custom_preset() && call.get_custom_preset() == p.custom_name)
+                        return &p;
+                }
+                else if (call.get_preset().has_value() && *call.get_preset() == p.preset)
+                {
+                    return &p;
+                }
+            }
+            return nullptr;
+        }
+
+        // Returns true if the reported preset changed.
+        bool BalboaSpaThermostat::sync_preset(const SpaState *s)
+        {
+            if (presets_.empty())
+                return this->set_preset_(spa_->get_highrange() ? climate::CLIMATE_PRESET_HOME : climate::CLIMATE_PRESET_ECO);
+
+            for (const auto &p : presets_)
+            {
+                // Compare in the spa's unit so conversion error can't hide a match
+                if (spa_->round_to_spa_step(to_internal(p.temp)) != s->target_temp)
+                    continue;
+                if (p.custom_name != nullptr)
+                    return this->set_custom_preset_(p.custom_name);
+                return this->set_preset_(p.preset);
+            }
+            return this->set_preset_(climate::CLIMATE_PRESET_NONE);
+        }
+
         void BalboaSpaThermostat::update()
         {
             const SpaState *s = spa_->get_current_state();
@@ -72,9 +135,7 @@ namespace esphome
             needs_update |= (new_mode != this->mode);
             this->mode = new_mode;
 
-            auto new_preset = spa_->get_highrange() ? climate::ClimatePreset::CLIMATE_PRESET_HOME : climate::ClimatePreset::CLIMATE_PRESET_ECO;
-            needs_update |= (new_preset != this->preset);
-            this->preset = new_preset;
+            needs_update |= sync_preset(s);
 
             if (needs_update)
                 this->publish_state();

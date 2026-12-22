@@ -216,7 +216,13 @@ namespace esphome
             if (cmd.type == CmdType::SET_FILTER)
                 return filter_cmd_satisfied(cmd);
             if (cmd.type == CmdType::SET_TEMP)
-                return (spa_temp_scale != TEMP_SCALE::C && spa_temp_scale != TEMP_SCALE::F) || (!std::isnan(spaState.target_temp) && spaState.target_temp == cmd.target_temperature);
+            {
+                if (spa_temp_scale != TEMP_SCALE::C && spa_temp_scale != TEMP_SCALE::F)
+                    return true;
+                // Each range has its own set point, so a match means nothing until a pending range switch lands.
+                return !has_pending_cmd(ExpectedField::HIGH_RANGE) &&
+                       !std::isnan(spaState.target_temp) && spaState.target_temp == cmd.target_temperature;
+            }
             if (cmd.type == CmdType::SET_TIME)
                 return spaState.hour == cmd.time.hour && spaState.minutes == cmd.time.minute;
             switch (cmd.target_field)
@@ -255,6 +261,16 @@ namespace esphome
             for (uint8_t j = i; j + 1 < cmd_count_; j++)
                 cmd_queue_[j] = cmd_queue_[j + 1];
             cmd_count_--;
+        }
+
+        bool BalboaSpa::has_pending_cmd(ExpectedField field) const
+        {
+            for (uint8_t i = 0; i < cmd_count_; i++)
+            {
+                if (cmd_queue_[i].target_field == field)
+                    return true;
+            }
+            return false;
         }
 
         bool BalboaSpa::filter_cmd_satisfied(const PendingCmd &c) const
@@ -438,6 +454,11 @@ namespace esphome
             insert_cmd(cmd);
         }
 
+        float BalboaSpa::round_to_spa_step(float temp) const
+        {
+            return spa_temp_scale == TEMP_SCALE::C ? std::round(temp * 2.0f) / 2.0f : std::round(temp);
+        }
+
         void BalboaSpa::set_temp(float temp)
         {
             if (spa_temp_scale != TEMP_SCALE::C && spa_temp_scale != TEMP_SCALE::F)
@@ -445,6 +466,9 @@ namespace esphome
                 ESP_LOGW(TAG, "set_temp(%f): spa_temp_scale not set. Ignoring", temp);
                 return;
             }
+
+            // Unit conversion can leave fractions the spa can't report back, which would never be confirmed.
+            temp = round_to_spa_step(temp);
 
             // temp is in the spa's native unit — validate overall range
             bool valid = (spa_temp_scale == TEMP_SCALE::C)
@@ -457,19 +481,29 @@ namespace esphome
                 return;
             }
 
-            // Auto-switch range if temp is outside the current range's bounds.
-            // Temps in the overlap zone (HIGHRANGE_MIN..LOWRANGE_MAX) require no range change.
-            bool needs_high = (spa_temp_scale == TEMP_SCALE::C)
-                                  ? (temp > LOWRANGE_MAX_TEMP_C)
-                                  : (temp > LOWRANGE_MAX_TEMP_F);
-            bool needs_low = (spa_temp_scale == TEMP_SCALE::C)
-                                 ? (temp < HIGHRANGE_MIN_TEMP_C)
-                                 : (temp < HIGHRANGE_MIN_TEMP_F);
+            if (!std::isnan(range_switch_temp_c_))
+            {
+                float threshold = round_to_spa_step(spa_temp_scale == TEMP_SCALE::C
+                                                        ? range_switch_temp_c_
+                                                        : TEMP_C_TO_F(range_switch_temp_c_));
+                set_highrange(temp >= threshold);
+            }
+            else
+            {
+                // Auto-switch range if temp is outside the current range's bounds.
+                // Temps in the overlap zone (HIGHRANGE_MIN..LOWRANGE_MAX) require no range change.
+                bool needs_high = (spa_temp_scale == TEMP_SCALE::C)
+                                      ? (temp > LOWRANGE_MAX_TEMP_C)
+                                      : (temp > LOWRANGE_MAX_TEMP_F);
+                bool needs_low = (spa_temp_scale == TEMP_SCALE::C)
+                                     ? (temp < HIGHRANGE_MIN_TEMP_C)
+                                     : (temp < HIGHRANGE_MIN_TEMP_F);
 
-            if (needs_high)
-                set_highrange(true);
-            else if (needs_low)
-                set_highrange(false);
+                if (needs_high)
+                    set_highrange(true);
+                else if (needs_low)
+                    set_highrange(false);
+            }
 
             PendingCmd temp_cmd;
             temp_cmd.type = CmdType::SET_TEMP;
