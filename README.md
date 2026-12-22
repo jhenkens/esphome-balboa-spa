@@ -215,7 +215,7 @@ climate:
       Standby: 80
 ```
 
-Selecting a preset sets that target temperature. The preset shown is whichever matches the current target, or `None` if none does. `Home`, `Away`, `Boost`, `Comfort`, `Eco`, `Sleep` and `Activity` use the built-in climate presets; any other name becomes a custom preset. Without `presets:`, `Home` and `Eco` select the high and low range.
+Selecting a preset sets that target temperature and takes the spa out of rest mode. The preset shown is whichever matches the current target, or `None` if none does or the spa is in rest mode. `Home`, `Away`, `Boost`, `Comfort`, `Eco`, `Sleep` and `Activity` use the built-in climate presets; any other name becomes a custom preset. Without `presets:`, `Home` and `Eco` select the high and low range.
 
 **Modes and presets without `presets:`:**
 

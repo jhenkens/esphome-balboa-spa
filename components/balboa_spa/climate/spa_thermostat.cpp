@@ -61,11 +61,14 @@ namespace esphome
             if (presets_.empty() && call.get_preset().has_value())
                 spa_->set_highrange(*call.get_preset() == climate::ClimatePreset::CLIMATE_PRESET_HOME);
 
-            // An explicit target wins over a preset in the same call
+            // An explicit target or mode wins over a preset in the same call
+            const Preset *preset = find_requested_preset(call);
             if (call.get_target_temperature().has_value())
                 spa_->set_temp(to_internal(*call.get_target_temperature()));
-            else if (const Preset *p = find_requested_preset(call))
-                spa_->set_temp(to_internal(p->temp));
+            else if (preset != nullptr)
+                spa_->set_temp(to_internal(preset->temp));
+            if (preset != nullptr && !call.get_mode().has_value())
+                spa_->set_rest_mode(false);
 
             if (call.get_mode().has_value())
             {
@@ -107,6 +110,10 @@ namespace esphome
         {
             if (presets_.empty())
                 return this->set_preset_(spa_->get_highrange() ? climate::CLIMATE_PRESET_HOME : climate::CLIMATE_PRESET_ECO);
+
+            // A preset includes being out of rest mode
+            if (spa_->get_restmode())
+                return this->set_preset_(climate::CLIMATE_PRESET_NONE);
 
             for (const auto &p : presets_)
             {
